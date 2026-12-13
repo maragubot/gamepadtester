@@ -10,7 +10,9 @@ struct GamepadTesterApp: App {
             ContentView(
                 state: monitor.state,
                 rumbleFailure: monitor.rumble.failure,
-                onRumble: { monitor.rumble.pulse($0) }
+                triggerSelection: monitor.triggers.selection,
+                onRumble: { monitor.rumble.pulse($0) },
+                onTriggerEffect: { monitor.triggers.set($1, for: $0) }
             )
             .onAppear { monitor.start() }
         }

@@ -4,15 +4,45 @@ import GameController
 ///
 /// GameController's DualShock 4 mapping (WWDC19 session 616, "Supporting New Game Controllers"):
 /// Options is `buttonMenu`, Share is `buttonOptions`. The PS button is `buttonHome` (added in iOS 14).
+/// Apple documents no DualSense mapping. It matches the DualShock 4's, with Create as `buttonOptions`,
+/// which is also what SDL assumes. GameController exposes no DualSense mute button.
+///
+/// Both profiles report touchpad fingers as direction pads with no touch state, and a lifted finger
+/// reads as (0, 0), which SDL relies on too.
 enum SnapshotReader {
     static func read(_ controller: GCController) -> ControllerSnapshot? {
-        guard let pad = controller.extendedGamepad as? GCDualShockGamepad else {
+        guard let pad = controller.extendedGamepad else {
             return nil
         }
 
-        var snapshot = ControllerSnapshot(name: controller.vendorName ?? "DualShock 4")
+        // Both profiles declare their own touchpad properties rather than sharing a protocol.
+        let kind: ControllerKind
+        let touchpadButton: GCControllerButtonInput
+        let touchpadPrimary: GCControllerDirectionPad
+        let touchpadSecondary: GCControllerDirectionPad
+        var adaptiveTriggers: AdaptiveTriggerReports?
+        if let dualSense = pad as? GCDualSenseGamepad {
+            kind = .dualSense
+            touchpadButton = dualSense.touchpadButton
+            touchpadPrimary = dualSense.touchpadPrimary
+            touchpadSecondary = dualSense.touchpadSecondary
+            adaptiveTriggers = AdaptiveTriggerReports(
+                l2: report(dualSense.leftTrigger),
+                r2: report(dualSense.rightTrigger)
+            )
+        } else if let dualShock = pad as? GCDualShockGamepad {
+            kind = .dualShock4
+            touchpadButton = dualShock.touchpadButton
+            touchpadPrimary = dualShock.touchpadPrimary
+            touchpadSecondary = dualShock.touchpadSecondary
+        } else {
+            return nil
+        }
 
-        let buttons: [(GCControllerButtonInput?, DS4Button)] = [
+        var snapshot = ControllerSnapshot(kind: kind, name: controller.vendorName ?? kind.fallbackName)
+        snapshot.adaptiveTriggers = adaptiveTriggers
+
+        let buttons: [(GCControllerButtonInput?, PadButton)] = [
             (pad.buttonA, .cross),
             (pad.buttonB, .circle),
             (pad.buttonX, .square),
@@ -24,7 +54,7 @@ enum SnapshotReader {
             (pad.buttonMenu, .options),
             (pad.buttonOptions, .share),
             (pad.buttonHome, .ps),
-            (pad.touchpadButton, .touchpad),
+            (touchpadButton, .touchpad),
             (pad.dpad.up, .dpadUp),
             (pad.dpad.down, .dpadDown),
             (pad.dpad.left, .dpadLeft),
@@ -41,8 +71,8 @@ enum SnapshotReader {
         snapshot.l2 = TriggerValue(value: Double(pad.leftTrigger.value), isPressed: pad.leftTrigger.isPressed)
         snapshot.r2 = TriggerValue(value: Double(pad.rightTrigger.value), isPressed: pad.rightTrigger.isPressed)
 
-        snapshot.touchpadPrimary = finger(pad.touchpadPrimary)
-        snapshot.touchpadSecondary = finger(pad.touchpadSecondary)
+        snapshot.touchpadPrimary = finger(touchpadPrimary)
+        snapshot.touchpadSecondary = finger(touchpadSecondary)
 
         if let motion = controller.motion {
             snapshot.motion = MotionSnapshot(
@@ -61,6 +91,10 @@ enum SnapshotReader {
         snapshot.rumble = RumbleSupport(localities: controller.haptics?.supportedLocalities ?? [])
 
         return snapshot
+    }
+
+    private static func report(_ trigger: GCDualSenseAdaptiveTrigger) -> AdaptiveTriggerReport {
+        AdaptiveTriggerReport(mode: .init(trigger.mode), status: .init(trigger.status))
     }
 
     private static func stick(_ pad: GCControllerDirectionPad) -> StickValue {
@@ -86,6 +120,49 @@ enum SnapshotReader {
         case .full: .full
         case .unknown: .unknown
         @unknown default: .unknown
+        }
+    }
+}
+
+extension ControllerKind {
+    /// The kind for a controller profile, or nil if it is neither a DualShock 4 nor a DualSense.
+    nonisolated init?(profile: GCExtendedGamepad?) {
+        switch profile {
+        case is GCDualSenseGamepad: self = .dualSense
+        case is GCDualShockGamepad: self = .dualShock4
+        default: return nil
+        }
+    }
+}
+
+extension AdaptiveTriggerReport.Mode {
+    nonisolated init(_ mode: GCDualSenseAdaptiveTrigger.Mode) {
+        switch mode {
+        case .off: self = .off
+        case .feedback: self = .feedback
+        case .weapon: self = .weapon
+        case .vibration: self = .vibration
+        case .slopeFeedback: self = .slopeFeedback
+        @unknown default: self = .unknown
+        }
+    }
+}
+
+extension AdaptiveTriggerReport.Status {
+    nonisolated init(_ status: GCDualSenseAdaptiveTrigger.Status) {
+        switch status {
+        case .unknown: self = .unknown
+        case .feedbackNoLoad: self = .feedbackNoLoad
+        case .feedbackLoadApplied: self = .feedbackLoadApplied
+        case .weaponReady: self = .weaponReady
+        case .weaponFiring: self = .weaponFiring
+        case .weaponFired: self = .weaponFired
+        case .vibrationNotVibrating: self = .vibrationNotVibrating
+        case .vibrationIsVibrating: self = .vibrationIsVibrating
+        case .slopeFeedbackReady: self = .slopeFeedbackReady
+        case .slopeFeedbackApplyingLoad: self = .slopeFeedbackApplyingLoad
+        case .slopeFeedbackFinished: self = .slopeFeedbackFinished
+        @unknown default: self = .unknown
         }
     }
 }

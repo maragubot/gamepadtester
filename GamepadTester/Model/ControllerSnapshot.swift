@@ -1,19 +1,48 @@
 import CoreGraphics
 import Foundation
 
-/// Whether a DualShock 4, another controller, or nothing is connected.
+/// Whether a supported PlayStation controller, another controller, or nothing is connected.
 nonisolated enum ConnectionState: Equatable {
     case noController
-    /// A controller is connected, but it isn't a DualShock 4.
+    /// A controller is connected, but it is neither a DualShock 4 nor a DualSense.
     case unsupported(name: String)
-    case dualShock(ControllerSnapshot)
+    case connected(ControllerSnapshot)
 }
 
-/// The DualShock 4's digital buttons. L2 and R2 are analog and live in `TriggerValue` instead.
-nonisolated enum DS4Button: Hashable {
+/// The PlayStation controllers the app can test. Their layouts match closely; they differ in labels
+/// and a few extras.
+nonisolated enum ControllerKind: Equatable {
+    case dualShock4
+    case dualSense
+
+    /// The name to show when the controller reports no vendor name.
+    var fallbackName: String {
+        switch self {
+        case .dualShock4: "DualShock 4"
+        case .dualSense: "DualSense"
+        }
+    }
+
+    /// The label on the button left of the touchpad, which the DualSense renamed.
+    var shareLabel: String {
+        switch self {
+        case .dualShock4: "SHARE"
+        case .dualSense: "CREATE"
+        }
+    }
+
+    /// Whether the controller physically has a microphone mute button. Its state is never reported.
+    var hasMuteButton: Bool { self == .dualSense }
+}
+
+/// The digital buttons shared by the DualShock 4 and DualSense. L2 and R2 are analog and live in
+/// `TriggerValue` instead.
+nonisolated enum PadButton: Hashable {
     case cross, circle, square, triangle
     case l1, r1, l3, r3
-    case options, share, ps, touchpad
+    /// Share on the DualShock 4, Create on the DualSense.
+    case share
+    case options, ps, touchpad
     case dpadUp, dpadDown, dpadLeft, dpadRight
 }
 
@@ -22,10 +51,29 @@ nonisolated enum RumbleMotor: Hashable {
     case left, both, right
 }
 
-/// The full state of a DualShock 4 at one moment.
+/// Picks the controller to show from those connected.
+nonisolated enum ControllerSelection {
+    /// The current controller while it is still connected and supported, otherwise the first supported
+    /// one. `controllers` must already exclude any controller that is disconnecting.
+    static func choose<C>(
+        from controllers: [C],
+        current: C?,
+        isSupported: (C) -> Bool,
+        isSame: (C, C) -> Bool
+    ) -> C? {
+        let supported = controllers.filter(isSupported)
+        if let current, let kept = supported.first(where: { isSame($0, current) }) {
+            return kept
+        }
+        return supported.first
+    }
+}
+
+/// The full state of a DualShock 4 or DualSense at one moment.
 nonisolated struct ControllerSnapshot: Equatable {
+    var kind: ControllerKind
     var name: String
-    var pressed: Set<DS4Button> = []
+    var pressed: Set<PadButton> = []
     var leftStick = StickValue(x: 0, y: 0)
     var rightStick = StickValue(x: 0, y: 0)
     var l2 = TriggerValue(value: 0, isPressed: false)
@@ -40,9 +88,137 @@ nonisolated struct ControllerSnapshot: Equatable {
     var motion: MotionSnapshot?
     var battery: BatterySnapshot?
     var rumble = RumbleSupport(left: false, right: false, both: false)
+    /// The adaptive triggers' reported state; nil for controllers without adaptive triggers.
+    var adaptiveTriggers: AdaptiveTriggerReports?
 
-    func isPressed(_ button: DS4Button) -> Bool {
+    func isPressed(_ button: PadButton) -> Bool {
         pressed.contains(button)
+    }
+}
+
+/// L2 and R2, for addressing the adaptive triggers.
+nonisolated enum TriggerSide: Hashable, CaseIterable {
+    case l2, r2
+
+    var label: String {
+        switch self {
+        case .l2: "L2"
+        case .r2: "R2"
+        }
+    }
+}
+
+/// An adaptive trigger preset the user can pick.
+nonisolated enum TriggerEffect: Hashable, CaseIterable {
+    case off, resistance, weapon, vibration
+
+    /// The parameters sent to the trigger. Each preset starts early in the pull and at a strength
+    /// that is clearly felt, so a working trigger is obvious.
+    nonisolated enum Parameters: Equatable {
+        case off
+        case feedback(start: Float, strength: Float)
+        case weapon(start: Float, end: Float, strength: Float)
+        case vibration(start: Float, amplitude: Float, frequency: Float)
+    }
+
+    var label: String {
+        switch self {
+        case .off: "Off"
+        case .resistance: "Resistance"
+        case .weapon: "Weapon"
+        case .vibration: "Vibration"
+        }
+    }
+
+    var parameters: Parameters {
+        switch self {
+        case .off: .off
+        case .resistance: .feedback(start: 0.1, strength: 0.8)
+        case .weapon: .weapon(start: 0.3, end: 0.6, strength: 1)
+        case .vibration: .vibration(start: 0.1, amplitude: 1, frequency: 0.2)
+        }
+    }
+}
+
+/// The preset chosen for each adaptive trigger.
+nonisolated struct TriggerSelection: Equatable {
+    var l2: TriggerEffect = .off
+    var r2: TriggerEffect = .off
+
+    subscript(side: TriggerSide) -> TriggerEffect {
+        get {
+            switch side {
+            case .l2: l2
+            case .r2: r2
+            }
+        }
+        set {
+            switch side {
+            case .l2: l2 = newValue
+            case .r2: r2 = newValue
+            }
+        }
+    }
+}
+
+/// What both adaptive triggers report about themselves.
+nonisolated struct AdaptiveTriggerReports: Equatable {
+    var l2: AdaptiveTriggerReport
+    var r2: AdaptiveTriggerReport
+
+    subscript(side: TriggerSide) -> AdaptiveTriggerReport {
+        switch side {
+        case .l2: l2
+        case .r2: r2
+        }
+    }
+}
+
+/// The mode and status an adaptive trigger reports. The controller reports these itself, so they lag
+/// a moment behind a newly chosen preset.
+nonisolated struct AdaptiveTriggerReport: Equatable {
+    nonisolated enum Mode: Equatable {
+        case off, feedback, weapon, vibration, slopeFeedback
+        /// A mode this app doesn't know about.
+        case unknown
+    }
+
+    nonisolated enum Status: Equatable {
+        case unknown
+        case feedbackNoLoad, feedbackLoadApplied
+        case weaponReady, weaponFiring, weaponFired
+        case vibrationNotVibrating, vibrationIsVibrating
+        case slopeFeedbackReady, slopeFeedbackApplyingLoad, slopeFeedbackFinished
+    }
+
+    var mode: Mode
+    var status: Status
+
+    /// The mode, followed by the status when one is known, such as "Weapon, firing".
+    var text: String {
+        let modeText = switch mode {
+        case .off: "Off"
+        case .feedback: "Feedback"
+        case .weapon: "Weapon"
+        case .vibration: "Vibration"
+        case .slopeFeedback: "Slope feedback"
+        case .unknown: "Unknown mode"
+        }
+        let statusText: String? = switch status {
+        case .unknown: nil
+        case .feedbackNoLoad: "no load"
+        case .feedbackLoadApplied: "load applied"
+        case .weaponReady: "ready"
+        case .weaponFiring: "firing"
+        case .weaponFired: "fired"
+        case .vibrationNotVibrating: "idle"
+        case .vibrationIsVibrating: "vibrating"
+        case .slopeFeedbackReady: "ready"
+        case .slopeFeedbackApplyingLoad: "applying load"
+        case .slopeFeedbackFinished: "finished"
+        }
+        guard let statusText else { return modeText }
+        return "\(modeText), \(statusText)"
     }
 }
 
@@ -75,8 +251,8 @@ nonisolated struct TriggerValue: Equatable {
 
 /// A finger on the touchpad.
 ///
-/// GameController reports DualShock 4 touchpad fingers as direction pads with no touch state. A lifted
-/// finger reads as exactly (0, 0), so that value means "no finger".
+/// Touchpad positions carry no touch state. A lifted finger reads as exactly (0, 0), so that value
+/// means "no finger".
 nonisolated struct TouchpadFinger: Equatable {
     /// Raw position, -1...1 on each axis, +y up.
     let rawX: Double
