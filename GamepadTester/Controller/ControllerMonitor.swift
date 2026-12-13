@@ -2,12 +2,13 @@ import GameController
 import Observation
 import QuartzCore
 
-/// Watches for controllers, sticks with the first DualShock 4 it sees, and publishes that controller's
-/// state once per display frame.
+/// Watches for controllers, sticks with the first DualShock 4 or DualSense it sees, and publishes that
+/// controller's state once per display frame.
 @Observable
 final class ControllerMonitor {
     private(set) var state: ConnectionState = .noController
     let rumble = RumblePlayer()
+    let triggers = AdaptiveTriggers()
 
     @ObservationIgnored private var controller: GCController?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
@@ -20,6 +21,9 @@ final class ControllerMonitor {
         #if DEBUG
         if let demo = DemoState.fromLaunchArguments() {
             state = demo
+            if case .connected(let snapshot) = demo, snapshot.kind.hasAdaptiveTriggers {
+                triggers.showDemo(DemoState.triggerSelection)
+            }
             return
         }
         #endif
@@ -46,7 +50,7 @@ final class ControllerMonitor {
     }
 
     /// Pauses polling and switches the motion sensors off while the app isn't active, and resumes both
-    /// when it is.
+    /// when it is. Adaptive trigger effects are turned off when the app goes inactive and stay off.
     func setActive(_ active: Bool) {
         isActive = active
         if let controller {
@@ -56,21 +60,30 @@ final class ControllerMonitor {
                 Self.deactivateSensors(controller)
             }
         }
+        if !active {
+            triggers.reset()
+        }
         updateDisplayLink()
     }
 
-    /// Picks the controller to show: the current DualShock 4 while it stays connected, otherwise the
-    /// first one connected. `departing` is a controller that is disconnecting and must not be chosen,
-    /// even if it is still listed.
+    /// Picks the controller to show: the current DualShock 4 or DualSense while it stays connected,
+    /// otherwise the first one connected. `departing` is a controller that is disconnecting and must
+    /// not be chosen, even if it is still listed.
     private func selectController(departing: ObjectIdentifier?) {
         let controllers = GCController.controllers().filter { ObjectIdentifier($0) != departing }
-        let dualShocks = controllers.filter { $0.extendedGamepad is GCDualShockGamepad }
-        let chosen = dualShocks.first { $0 === controller } ?? dualShocks.first
+        let chosen = ControllerSelection.choose(
+            from: controllers,
+            current: controller,
+            isSupported: { ControllerKind(profile: $0.extendedGamepad) != nil },
+            isSame: { $0 === $1 }
+        )
 
         if chosen !== controller {
             if let controller {
                 Self.deactivateSensors(controller)
             }
+            // Turns off any trigger effect on the outgoing controller.
+            triggers.attach(chosen)
             controller = chosen
             if let chosen {
                 Self.disableSystemGestures(chosen)
@@ -83,7 +96,7 @@ final class ControllerMonitor {
         updateDisplayLink()
 
         if let chosen, let snapshot = SnapshotReader.read(chosen) {
-            publish(.dualShock(snapshot))
+            publish(.connected(snapshot))
         } else if let other = controllers.first {
             publish(.unsupported(name: other.vendorName ?? "Unknown controller"))
         } else {
@@ -98,7 +111,7 @@ final class ControllerMonitor {
     @objc private func tick(_ link: CADisplayLink) {
         guard let controller else { return }
         if let snapshot = SnapshotReader.read(controller) {
-            publish(.dualShock(snapshot))
+            publish(.connected(snapshot))
         }
     }
 
@@ -108,8 +121,8 @@ final class ControllerMonitor {
         }
     }
 
-    /// iOS binds PS (home) and Share to system gestures by default, which swallows or delays those
-    /// presses. Ask the system to hand them, and any other gesture-bound element, to the app instead.
+    /// iOS binds PS (home) and Share or Create to system gestures by default, which swallows or delays
+    /// those presses. Ask the system to hand them, and any other gesture-bound element, to the app instead.
     private static func disableSystemGestures(_ controller: GCController) {
         if let gamepad = controller.extendedGamepad {
             gamepad.buttonHome?.preferredSystemGestureState = .disabled

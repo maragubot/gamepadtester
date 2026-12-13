@@ -3,22 +3,30 @@ import SwiftUI
 struct ContentView: View {
     let state: ConnectionState
     let rumbleFailure: String?
+    let triggerSelection: TriggerSelection
     let onRumble: (RumbleMotor) -> Void
+    let onTriggerEffect: (TriggerSide, TriggerEffect) -> Void
 
     var body: some View {
         switch state {
         case .noController:
             MessageView(
                 title: "No controller connected",
-                message: "Hold PS + Share until the light bar flashes, then pair it in Settings > Bluetooth."
+                message: "Hold PS + Share (DualShock 4) or PS + Create (DualSense) until the light flashes, then pair it in Settings > Bluetooth."
             )
         case .unsupported(let name):
             MessageView(
                 title: name,
-                message: "Not a DualShock 4. This app only tests DualShock 4 controllers."
+                message: "Not a PlayStation controller. This app tests DualShock 4 and DualSense controllers."
             )
-        case .dualShock(let snapshot):
-            TesterView(snapshot: snapshot, rumbleFailure: rumbleFailure, onRumble: onRumble)
+        case .connected(let snapshot):
+            TesterView(
+                snapshot: snapshot,
+                rumbleFailure: rumbleFailure,
+                triggerSelection: triggerSelection,
+                onRumble: onRumble,
+                onTriggerEffect: onTriggerEffect
+            )
         }
     }
 }
@@ -48,7 +56,9 @@ struct MessageView: View {
 struct TesterView: View {
     let snapshot: ControllerSnapshot
     let rumbleFailure: String?
+    let triggerSelection: TriggerSelection
     let onRumble: (RumbleMotor) -> Void
+    let onTriggerEffect: (TriggerSide, TriggerEffect) -> Void
 
     var body: some View {
         HStack(spacing: 32) {
@@ -67,16 +77,44 @@ struct TesterView: View {
     }
 
     private var panel: some View {
-        ReadoutPanel(snapshot: snapshot, rumbleFailure: rumbleFailure, onRumble: onRumble)
+        ReadoutPanel(
+            snapshot: snapshot,
+            rumbleFailure: rumbleFailure,
+            triggerSelection: triggerSelection,
+            onRumble: onRumble,
+            onTriggerEffect: onTriggerEffect
+        )
     }
 }
 
 #if DEBUG
 #Preview("DualShock 4", traits: .landscapeLeft) {
-    ContentView(state: .dualShock(.demo), rumbleFailure: nil, onRumble: { _ in })
+    ContentView(
+        state: .connected(.demoDualShock4),
+        rumbleFailure: nil,
+        triggerSelection: TriggerSelection(),
+        onRumble: { _ in },
+        onTriggerEffect: { _, _ in }
+    )
+}
+
+#Preview("DualSense", traits: .landscapeLeft) {
+    ContentView(
+        state: .connected(.demoDualSense),
+        rumbleFailure: nil,
+        triggerSelection: DemoState.triggerSelection,
+        onRumble: { _ in },
+        onTriggerEffect: { _, _ in }
+    )
 }
 
 #Preview("No controller", traits: .landscapeLeft) {
-    ContentView(state: .noController, rumbleFailure: nil, onRumble: { _ in })
+    ContentView(
+        state: .noController,
+        rumbleFailure: nil,
+        triggerSelection: TriggerSelection(),
+        onRumble: { _ in },
+        onTriggerEffect: { _, _ in }
+    )
 }
 #endif

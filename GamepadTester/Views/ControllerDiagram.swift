@@ -1,6 +1,8 @@
 import SwiftUI
 
-/// A schematic DualShock 4 seen from the front, drawn on a fixed 640 x 440 canvas and scaled to fit.
+/// A schematic DualShock 4 or DualSense seen from the front, drawn on a fixed 640 x 440 canvas and
+/// scaled to fit. The two share a layout; the DualSense gets a wider touchpad, Create instead of
+/// Share, and its mute button.
 struct ControllerDiagram: View {
     let snapshot: ControllerSnapshot
 
@@ -42,13 +44,13 @@ struct ControllerDiagram: View {
                 primary: snapshot.touchpadPrimary,
                 secondary: snapshot.touchpadSecondary
             )
-            .frame(width: 200, height: 98)
-            .offset(x: 220, y: 86)
+            .frame(width: layout.touchpadWidth, height: 98)
+            .offset(x: 320 - layout.touchpadWidth / 2, y: 86)
 
-            SmallButton(label: "SHARE", isPressed: snapshot.isPressed(.share))
-                .offset(x: 196 - SmallButton.width / 2, y: 92)
+            SmallButton(label: snapshot.kind.shareLabel, isPressed: snapshot.isPressed(.share))
+                .offset(x: 320 - layout.smallButtonSpread - SmallButton.width / 2, y: 92)
             SmallButton(label: "OPTIONS", isPressed: snapshot.isPressed(.options))
-                .offset(x: 444 - SmallButton.width / 2, y: 92)
+                .offset(x: 320 + layout.smallButtonSpread - SmallButton.width / 2, y: 92)
 
             DPadView(snapshot: snapshot)
                 .frame(width: 104, height: 104)
@@ -67,8 +69,27 @@ struct ControllerDiagram: View {
             PSButton(isPressed: snapshot.isPressed(.ps), isAvailable: snapshot.psButtonAvailable)
                 .frame(width: 32, height: 32)
                 .offset(x: 320 - 16, y: 262 - 16)
+
+            if snapshot.kind.hasMuteButton {
+                MuteButton()
+                    .offset(x: 320 - MuteButton.width / 2, y: 290)
+            }
         }
         .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
+    }
+
+    private var layout: Layout {
+        switch snapshot.kind {
+        case .dualShock4: Layout(touchpadWidth: 200, smallButtonSpread: 124)
+        case .dualSense: Layout(touchpadWidth: 216, smallButtonSpread: 130)
+        }
+    }
+
+    /// The measurements that differ between the two controllers.
+    private struct Layout {
+        let touchpadWidth: CGFloat
+        /// Distance from the centre line to Share or Create, and to Options.
+        let smallButtonSpread: CGFloat
     }
 }
 
@@ -166,6 +187,26 @@ private struct SmallButton: View {
     }
 }
 
+/// The DualSense microphone mute button. GameController doesn't expose it, so it is drawn dimmed and
+/// dashed, like a missing PS button, and never lights up.
+private struct MuteButton: View {
+    static let width: CGFloat = 40
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Capsule()
+                .stroke(Palette.outline, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                .frame(width: 26, height: 9)
+            Text("MUTE")
+                .font(.system(size: 8, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .fixedSize()
+        }
+        .frame(width: Self.width)
+        .opacity(0.6)
+    }
+}
+
 private struct TouchpadView: View {
     let isPressed: Bool
     let primary: TouchpadFinger?
@@ -218,7 +259,7 @@ private struct DPadView: View {
         }
     }
 
-    private func arm(_ button: DS4Button, rotation: Double) -> some View {
+    private func arm(_ button: PadButton, rotation: Double) -> some View {
         let isPressed = snapshot.isPressed(button)
         return DPadArm()
             .fill(isPressed ? Palette.lit : Palette.idle)

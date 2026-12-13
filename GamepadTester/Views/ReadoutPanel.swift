@@ -1,10 +1,13 @@
 import SwiftUI
 
-/// Numeric values for every analog input, controller status, and rumble controls.
+/// Numeric values for every analog input, controller status, rumble controls, and on a DualSense the
+/// adaptive trigger presets.
 struct ReadoutPanel: View {
     let snapshot: ControllerSnapshot
     let rumbleFailure: String?
+    let triggerSelection: TriggerSelection
     let onRumble: (RumbleMotor) -> Void
+    let onTriggerEffect: (TriggerSide, TriggerEffect) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -30,6 +33,10 @@ struct ReadoutPanel: View {
             motion
 
             RumbleControls(support: snapshot.rumble, failure: rumbleFailure, onRumble: onRumble)
+
+            if let reports = snapshot.adaptiveTriggers {
+                AdaptiveTriggerControls(selection: triggerSelection, reports: reports, onTriggerEffect: onTriggerEffect)
+            }
         }
         .frame(maxHeight: .infinity)
     }
@@ -55,6 +62,11 @@ struct ReadoutPanel: View {
             .foregroundStyle(.secondary)
             if !snapshot.psButtonAvailable {
                 Text("iOS does not expose the PS button for this controller.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            if snapshot.kind.hasMuteButton {
+                Text("iOS does not expose the mute button, so it can't be tested.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -281,5 +293,48 @@ private struct RumbleControls: View {
         .buttonStyle(.bordered)
         .controlSize(.large)
         .disabled(!support.supports(motor))
+    }
+}
+
+/// A preset picker for each adaptive trigger, with the mode and status the trigger reports.
+private struct AdaptiveTriggerControls: View {
+    let selection: TriggerSelection
+    let reports: AdaptiveTriggerReports
+    let onTriggerEffect: (TriggerSide, TriggerEffect) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("ADAPTIVE TRIGGERS")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .tracking(0.5)
+            ForEach(TriggerSide.allCases, id: \.self) { side in
+                HStack(alignment: .top, spacing: 10) {
+                    Text(side.label)
+                        .font(.callout.weight(.semibold))
+                        .frame(width: 26, alignment: .leading)
+                        .padding(.top, 6)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Picker(side.label, selection: binding(for: side)) {
+                            ForEach(TriggerEffect.allCases, id: \.self) { effect in
+                                Text(effect.label).tag(effect)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        Text("Reports: \(reports[side].text)")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    private func binding(for side: TriggerSide) -> Binding<TriggerEffect> {
+        Binding(
+            get: { selection[side] },
+            set: { onTriggerEffect(side, $0) }
+        )
     }
 }
