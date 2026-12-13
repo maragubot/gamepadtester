@@ -1,7 +1,7 @@
 import CoreGraphics
-import GameController
+import Foundation
 
-/// What the app knows about connected controllers, as a plain value the views render.
+/// Whether a DualShock 4, another controller, or nothing is connected.
 nonisolated enum ConnectionState: Equatable {
     case noController
     /// A controller is connected, but it isn't a DualShock 4.
@@ -9,15 +9,20 @@ nonisolated enum ConnectionState: Equatable {
     case dualShock(ControllerSnapshot)
 }
 
-/// Every DualShock 4 button the app shows as pressed or released.
-nonisolated enum DS4Button: CaseIterable, Hashable {
+/// The DualShock 4's digital buttons. L2 and R2 are analog and live in `TriggerValue` instead.
+nonisolated enum DS4Button: Hashable {
     case cross, circle, square, triangle
-    case l1, r1, l2, r2, l3, r3
+    case l1, r1, l3, r3
     case options, share, ps, touchpad
     case dpadUp, dpadDown, dpadLeft, dpadRight
 }
 
-/// The full state of a DualShock 4 at one moment, independent of GameController.
+/// The rumble motors, addressed individually or together.
+nonisolated enum RumbleMotor: Hashable {
+    case left, both, right
+}
+
+/// The full state of a DualShock 4 at one moment.
 nonisolated struct ControllerSnapshot: Equatable {
     var name: String
     var pressed: Set<DS4Button> = []
@@ -27,11 +32,14 @@ nonisolated struct ControllerSnapshot: Equatable {
     var r2 = TriggerValue(value: 0, isPressed: false)
     var touchpadPrimary: TouchpadFinger?
     var touchpadSecondary: TouchpadFinger?
-    /// False when GameController exposes no home (PS) button element for this controller.
+    /// False when the controller exposes no home (PS) button element.
     var psButtonAvailable = true
+    /// True when the user has remapped buttons in system settings, so a button reports as the one it
+    /// is mapped to rather than the one physically pressed.
+    var buttonsRemapped = false
     var motion: MotionSnapshot?
     var battery: BatterySnapshot?
-    var rumble = RumbleSupport(localities: [])
+    var rumble = RumbleSupport(left: false, right: false, both: false)
 
     func isPressed(_ button: DS4Button) -> Bool {
         pressed.contains(button)
@@ -48,17 +56,13 @@ nonisolated struct StickValue: Equatable {
         self.y = y.clamped(to: -1...1)
     }
 
-    var magnitude: Double {
-        (x * x + y * y).squareRoot()
-    }
-
-    /// The offset of the stick dot from the centre of a circle with the given radius, in screen space.
+    /// The offset from the centre of a circle with the given radius, in screen space (+y down).
     func offset(radius: CGFloat) -> CGSize {
         CGSize(width: x * radius, height: -y * radius)
     }
 }
 
-/// An analog trigger: its pull (0...1) and whether GameController considers it pressed.
+/// An analog trigger: its pull (0...1) and whether it counts as pressed.
 nonisolated struct TriggerValue: Equatable {
     let value: Double
     let isPressed: Bool
@@ -72,7 +76,7 @@ nonisolated struct TriggerValue: Equatable {
 /// A finger on the touchpad.
 ///
 /// GameController reports DualShock 4 touchpad fingers as direction pads with no touch state. A lifted
-/// finger reads as exactly (0, 0), so that value means "no finger" (the same rule SDL uses).
+/// finger reads as exactly (0, 0), so that value means "no finger".
 nonisolated struct TouchpadFinger: Equatable {
     /// Raw position, -1...1 on each axis, +y up.
     let rawX: Double
@@ -86,7 +90,7 @@ nonisolated struct TouchpadFinger: Equatable {
         self.rawY = rawY.clamped(to: -1...1)
     }
 
-    /// Position in a unit square with the origin at the top left, for drawing.
+    /// Position in a unit square with the origin at the top left.
     var unitX: Double { (rawX + 1) / 2 }
     var unitY: Double { (1 - rawY) / 2 }
 }
@@ -135,22 +139,24 @@ nonisolated struct BatterySnapshot: Equatable {
     }
 }
 
-/// Which rumble motors the controller lets the app drive.
+/// Which rumble motors can be driven.
 nonisolated struct RumbleSupport: Equatable {
     var left: Bool
     var right: Bool
     var both: Bool
 
-    init(localities: Set<GCHapticsLocality>) {
-        left = localities.contains(.leftHandle)
-        right = localities.contains(.rightHandle)
-        both = localities.contains(.handles)
-    }
-
     var any: Bool { left || right || both }
+
+    func supports(_ motor: RumbleMotor) -> Bool {
+        switch motor {
+        case .left: left
+        case .both: both
+        case .right: right
+        }
+    }
 }
 
-/// Fixed-width number formatting for the readout, so digits don't jump around as values change.
+/// Number formatting with three decimals and an explicit sign, for monospaced display.
 nonisolated enum ReadoutFormat {
     /// Formats with an explicit sign; values that round to zero get a figure space instead of a sign.
     static func signed(_ value: Double, digits: Int = 3) -> String {

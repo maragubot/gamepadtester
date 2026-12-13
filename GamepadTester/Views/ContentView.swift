@@ -2,7 +2,8 @@ import SwiftUI
 
 struct ContentView: View {
     let state: ConnectionState
-    let rumble: RumblePlayer
+    let rumbleFailure: String?
+    let onRumble: (RumbleMotor) -> Void
 
     var body: some View {
         switch state {
@@ -17,12 +18,12 @@ struct ContentView: View {
                 message: "Not a DualShock 4. This app only tests DualShock 4 controllers."
             )
         case .dualShock(let snapshot):
-            TesterView(snapshot: snapshot, rumble: rumble)
+            TesterView(snapshot: snapshot, rumbleFailure: rumbleFailure, onRumble: onRumble)
         }
     }
 }
 
-/// The centred message shown when there is no DualShock 4 to test.
+/// A centred title and message.
 struct MessageView: View {
     let title: String
     let message: String
@@ -46,25 +47,36 @@ struct MessageView: View {
 
 struct TesterView: View {
     let snapshot: ControllerSnapshot
-    let rumble: RumblePlayer
+    let rumbleFailure: String?
+    let onRumble: (RumbleMotor) -> Void
 
     var body: some View {
         HStack(spacing: 32) {
             ControllerDiagram(snapshot: snapshot)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            ReadoutPanel(snapshot: snapshot, rumble: rumble)
-                .frame(width: 380)
+            ViewThatFits(in: .vertical) {
+                panel
+                ScrollView {
+                    panel
+                }
+            }
+            .frame(width: 380)
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
         }
         .padding(32)
+    }
+
+    private var panel: some View {
+        ReadoutPanel(snapshot: snapshot, rumbleFailure: rumbleFailure, onRumble: onRumble)
     }
 }
 
 #if DEBUG
 #Preview("DualShock 4", traits: .landscapeLeft) {
-    ContentView(state: .dualShock(.demo), rumble: RumblePlayer())
+    ContentView(state: .dualShock(.demo), rumbleFailure: nil, onRumble: { _ in })
 }
 
 #Preview("No controller", traits: .landscapeLeft) {
-    ContentView(state: .noController, rumble: RumblePlayer())
+    ContentView(state: .noController, rumbleFailure: nil, onRumble: { _ in })
 }
 #endif

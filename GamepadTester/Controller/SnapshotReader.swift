@@ -1,7 +1,6 @@
 import GameController
 
-/// Maps live GameController state into a `ControllerSnapshot`. This is the only place that reads
-/// DualShock 4 elements, so the button mapping lives here.
+/// Maps live GameController state into a `ControllerSnapshot`.
 ///
 /// GameController's DualShock 4 mapping (WWDC19 session 616, "Supporting New Game Controllers"):
 /// Options is `buttonMenu`, Share is `buttonOptions`. The PS button is `buttonHome` (added in iOS 14).
@@ -20,8 +19,6 @@ enum SnapshotReader {
             (pad.buttonY, .triangle),
             (pad.leftShoulder, .l1),
             (pad.rightShoulder, .r1),
-            (pad.leftTrigger, .l2),
-            (pad.rightTrigger, .r2),
             (pad.leftThumbstickButton, .l3),
             (pad.rightThumbstickButton, .r3),
             (pad.buttonMenu, .options),
@@ -37,6 +34,7 @@ enum SnapshotReader {
             snapshot.pressed.insert(button)
         }
         snapshot.psButtonAvailable = pad.buttonHome != nil
+        snapshot.buttonsRemapped = controller.physicalInputProfile.hasRemappedElements
 
         snapshot.leftStick = stick(pad.leftThumbstick)
         snapshot.rightStick = stick(pad.rightThumbstick)
@@ -88,6 +86,27 @@ enum SnapshotReader {
         case .full: .full
         case .unknown: .unknown
         @unknown default: .unknown
+        }
+    }
+}
+
+extension RumbleSupport {
+    /// Rumble support from the haptic localities a controller reports.
+    nonisolated init(localities: Set<GCHapticsLocality>) {
+        self.init(
+            left: localities.contains(.leftHandle),
+            right: localities.contains(.rightHandle),
+            both: localities.contains(.handles)
+        )
+    }
+}
+
+extension RumbleMotor {
+    nonisolated var locality: GCHapticsLocality {
+        switch self {
+        case .left: .leftHandle
+        case .both: .handles
+        case .right: .rightHandle
         }
     }
 }

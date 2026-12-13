@@ -2,7 +2,8 @@ import GameController
 import Observation
 import QuartzCore
 
-/// Watches for controllers, picks the first DualShock 4, and publishes its state once per display frame.
+/// Watches for controllers, sticks with the first DualShock 4 it sees, and publishes that controller's
+/// state once per display frame.
 @Observable
 final class ControllerMonitor {
     private(set) var state: ConnectionState = .noController
@@ -11,6 +12,7 @@ final class ControllerMonitor {
     @ObservationIgnored private var controller: GCController?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var displayLink: CADisplayLink?
+    @ObservationIgnored private var isActive = true
 
     func start() {
         guard observers.isEmpty, displayLink == nil else { return }
@@ -22,38 +24,65 @@ final class ControllerMonitor {
         }
         #endif
 
-        for name in [Notification.Name.GCControllerDidConnect, .GCControllerDidDisconnect] {
-            let observer = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.selectController()
-                }
+        let connect = NotificationCenter.default.addObserver(forName: .GCControllerDidConnect, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.selectController(departing: nil)
             }
-            observers.append(observer)
         }
-        selectController()
+        let disconnect = NotificationCenter.default.addObserver(forName: .GCControllerDidDisconnect, object: nil, queue: .main) { [weak self] notification in
+            // Pass an identifier rather than the controller, which isn't Sendable.
+            let departing = (notification.object as? GCController).map(ObjectIdentifier.init)
+            MainActor.assumeIsolated {
+                self?.selectController(departing: departing)
+            }
+        }
+        observers = [connect, disconnect]
 
         let link = CADisplayLink(target: self, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
         displayLink = link
+
+        selectController(departing: nil)
     }
 
-    /// Re-evaluates which controller to show. Called at launch and on every connect or disconnect.
-    private func selectController() {
-        let controllers = GCController.controllers()
-        let dualShock = controllers.first { $0.extendedGamepad is GCDualShockGamepad }
-
-        if dualShock !== controller {
-            if let controller {
-                Self.deactivate(controller)
+    /// Pauses polling and switches the motion sensors off while the app isn't active, and resumes both
+    /// when it is.
+    func setActive(_ active: Bool) {
+        isActive = active
+        if let controller {
+            if active {
+                Self.activateSensors(controller)
+            } else {
+                Self.deactivateSensors(controller)
             }
-            controller = dualShock
-            if let dualShock {
-                Self.activate(dualShock)
-            }
-            rumble.attach(dualShock)
         }
+        updateDisplayLink()
+    }
 
-        if let dualShock, let snapshot = SnapshotReader.read(dualShock) {
+    /// Picks the controller to show: the current DualShock 4 while it stays connected, otherwise the
+    /// first one connected. `departing` is a controller that is disconnecting and must not be chosen,
+    /// even if it is still listed.
+    private func selectController(departing: ObjectIdentifier?) {
+        let controllers = GCController.controllers().filter { ObjectIdentifier($0) != departing }
+        let dualShocks = controllers.filter { $0.extendedGamepad is GCDualShockGamepad }
+        let chosen = dualShocks.first { $0 === controller } ?? dualShocks.first
+
+        if chosen !== controller {
+            if let controller {
+                Self.deactivateSensors(controller)
+            }
+            controller = chosen
+            if let chosen {
+                Self.disableSystemGestures(chosen)
+                if isActive {
+                    Self.activateSensors(chosen)
+                }
+            }
+            rumble.attach(chosen)
+        }
+        updateDisplayLink()
+
+        if let chosen, let snapshot = SnapshotReader.read(chosen) {
             publish(.dualShock(snapshot))
         } else if let other = controllers.first {
             publish(.unsupported(name: other.vendorName ?? "Unknown controller"))
@@ -62,13 +91,12 @@ final class ControllerMonitor {
         }
     }
 
+    private func updateDisplayLink() {
+        displayLink?.isPaused = controller == nil || !isActive
+    }
+
     @objc private func tick(_ link: CADisplayLink) {
         guard let controller else { return }
-        // The system may switch the DualShock 4's sensors off (for example after the app was in the
-        // background), so keep asking for them while the controller is shown.
-        if let motion = controller.motion, motion.sensorsRequireManualActivation, !motion.sensorsActive {
-            motion.sensorsActive = true
-        }
         if let snapshot = SnapshotReader.read(controller) {
             publish(.dualShock(snapshot))
         }
@@ -80,9 +108,9 @@ final class ControllerMonitor {
         }
     }
 
-    private static func activate(_ controller: GCController) {
-        // iOS binds PS (home) and Share to system gestures by default, which swallows or delays those
-        // presses. Ask the system to hand them to the app instead.
+    /// iOS binds PS (home) and Share to system gestures by default, which swallows or delays those
+    /// presses. Ask the system to hand them, and any other gesture-bound element, to the app instead.
+    private static func disableSystemGestures(_ controller: GCController) {
         if let gamepad = controller.extendedGamepad {
             gamepad.buttonHome?.preferredSystemGestureState = .disabled
             gamepad.buttonOptions?.preferredSystemGestureState = .disabled
@@ -90,13 +118,15 @@ final class ControllerMonitor {
         for element in controller.physicalInputProfile.allElements where element.isBoundToSystemGesture {
             element.preferredSystemGestureState = .disabled
         }
+    }
 
+    private static func activateSensors(_ controller: GCController) {
         if let motion = controller.motion, motion.sensorsRequireManualActivation {
             motion.sensorsActive = true
         }
     }
 
-    private static func deactivate(_ controller: GCController) {
+    private static func deactivateSensors(_ controller: GCController) {
         if let motion = controller.motion, motion.sensorsRequireManualActivation {
             motion.sensorsActive = false
         }

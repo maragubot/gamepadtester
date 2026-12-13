@@ -2,26 +2,14 @@ import CoreHaptics
 import GameController
 import Observation
 
-/// Plays short rumble pulses on the controller's motors through Core Haptics.
+/// Plays short rumble pulses on a controller's motors through Core Haptics.
 @Observable
 final class RumblePlayer {
-    enum Motor: CaseIterable, Hashable {
-        case left, both, right
-
-        var locality: GCHapticsLocality {
-            switch self {
-            case .left: .leftHandle
-            case .both: .handles
-            case .right: .rightHandle
-            }
-        }
-    }
-
-    /// The last rumble failure, shown under the rumble controls so a hardware test can report it.
+    /// A description of the last failed pulse, cleared by the next successful one.
     private(set) var failure: String?
 
     @ObservationIgnored private weak var controller: GCController?
-    @ObservationIgnored private var engines: [Motor: CHHapticEngine] = [:]
+    @ObservationIgnored private var engines: [RumbleMotor: CHHapticEngine] = [:]
 
     func attach(_ controller: GCController?) {
         for engine in engines.values {
@@ -32,52 +20,63 @@ final class RumblePlayer {
         self.controller = controller
     }
 
-    func pulse(_ motor: Motor) {
+    func pulse(_ motor: RumbleMotor) {
         do {
-            let engine = try engine(for: motor)
-            let event = CHHapticEvent(
-                eventType: .hapticContinuous,
-                parameters: [
-                    CHHapticEventParameter(parameterID: .hapticIntensity, value: 1),
-                    CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.5),
-                ],
-                relativeTime: 0,
-                duration: 0.4
-            )
-            let pattern = try CHHapticPattern(events: [event], parameters: [])
-            try engine.makePlayer(with: pattern).start(atTime: CHHapticTimeImmediate)
-            failure = nil
+            try play(motor)
         } catch {
+            // A cached engine may have been stopped by the system; retry once with a fresh one.
             engines[motor] = nil
-            failure = "Rumble failed: \(error.localizedDescription)"
+            do {
+                try play(motor)
+            } catch {
+                failure = "Rumble failed: \(error.localizedDescription)"
+                return
+            }
         }
+        failure = nil
     }
 
-    private func engine(for motor: Motor) throws -> CHHapticEngine {
+    private func play(_ motor: RumbleMotor) throws {
+        let engine = try engine(for: motor)
+        try engine.start()
+        let event = CHHapticEvent(
+            eventType: .hapticContinuous,
+            parameters: [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: 1),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.5),
+            ],
+            relativeTime: 0,
+            duration: 0.4
+        )
+        let pattern = try CHHapticPattern(events: [event], parameters: [])
+        try engine.makePlayer(with: pattern).start(atTime: CHHapticTimeImmediate)
+        // Release the controller's haptics between pulses; the next pulse starts the engine again.
+        engine.notifyWhenPlayersFinished { @Sendable _ in .stopEngine }
+    }
+
+    private func engine(for motor: RumbleMotor) throws -> CHHapticEngine {
         if let engine = engines[motor] {
             return engine
         }
         guard let engine = controller?.haptics?.createEngine(withLocality: motor.locality) else {
-            throw RumbleError.noEngine
+            throw CocoaError(.featureUnsupported, userInfo: [
+                NSLocalizedDescriptionKey: "the controller did not provide a haptic engine",
+            ])
         }
-        // Core Haptics calls these on its own queue; drop the engine so the next tap makes a fresh one.
+        // Core Haptics calls these on its own queue. Forget this engine, but only if it is still the
+        // cached one, so a late callback can't evict a replacement.
+        let id = ObjectIdentifier(engine)
         let forget: @Sendable () -> Void = { [weak self] in
             Task { @MainActor in
-                self?.engines[motor] = nil
+                guard let self, let cached = self.engines[motor], ObjectIdentifier(cached) == id else {
+                    return
+                }
+                self.engines[motor] = nil
             }
         }
         engine.stoppedHandler = { @Sendable _ in forget() }
         engine.resetHandler = { @Sendable in forget() }
-        try engine.start()
         engines[motor] = engine
         return engine
-    }
-}
-
-private enum RumbleError: LocalizedError {
-    case noEngine
-
-    var errorDescription: String? {
-        "the controller did not provide a haptic engine"
     }
 }

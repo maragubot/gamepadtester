@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// The numeric readout and rumble controls beside the diagram.
+/// Numeric values for every analog input, controller status, and rumble controls.
 struct ReadoutPanel: View {
     let snapshot: ControllerSnapshot
-    let rumble: RumblePlayer
+    let rumbleFailure: String?
+    let onRumble: (RumbleMotor) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -12,6 +13,8 @@ struct ReadoutPanel: View {
             ReadoutSection(title: "Sticks") {
                 AxisRow(label: "Left", values: [("x", snapshot.leftStick.x), ("y", snapshot.leftStick.y)])
                 AxisRow(label: "Right", values: [("x", snapshot.rightStick.x), ("y", snapshot.rightStick.y)])
+            } footer: {
+                Text("iOS applies a small dead zone, so drift inside it reads as 0.000.")
             }
 
             ReadoutSection(title: "Triggers") {
@@ -26,7 +29,7 @@ struct ReadoutPanel: View {
 
             motion
 
-            RumbleControls(support: snapshot.rumble, rumble: rumble)
+            RumbleControls(support: snapshot.rumble, failure: rumbleFailure, onRumble: onRumble)
         }
         .frame(maxHeight: .infinity)
     }
@@ -54,6 +57,11 @@ struct ReadoutPanel: View {
                 Text("iOS does not expose the PS button for this controller.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+            }
+            if snapshot.buttonsRemapped {
+                Text("Buttons are remapped in Settings > General > Game Controller, so a press may light up a different button.")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
             }
         }
     }
@@ -83,9 +91,10 @@ struct ReadoutPanel: View {
     }
 }
 
-private struct ReadoutSection<Content: View>: View {
+private struct ReadoutSection<Content: View, Footer: View>: View {
     let title: String
     @ViewBuilder let content: Content
+    @ViewBuilder let footer: Footer
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -96,7 +105,16 @@ private struct ReadoutSection<Content: View>: View {
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
                 content
             }
+            footer
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
+    }
+}
+
+extension ReadoutSection where Footer == EmptyView {
+    init(title: String, @ViewBuilder content: () -> Content) {
+        self.init(title: title, content: content, footer: { EmptyView() })
     }
 }
 
@@ -225,7 +243,8 @@ private struct UnavailableRow: View {
 
 private struct RumbleControls: View {
     let support: RumbleSupport
-    let rumble: RumblePlayer
+    let failure: String?
+    let onRumble: (RumbleMotor) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -235,11 +254,11 @@ private struct RumbleControls: View {
                 .tracking(0.5)
             if support.any {
                 HStack(spacing: 10) {
-                    button("Left", motor: .left, isSupported: support.left)
-                    button("Both", motor: .both, isSupported: support.both)
-                    button("Right", motor: .right, isSupported: support.right)
+                    button("Left", motor: .left)
+                    button("Both", motor: .both)
+                    button("Right", motor: .right)
                 }
-                if let failure = rumble.failure {
+                if let failure {
                     Text(failure)
                         .font(.footnote)
                         .foregroundStyle(.red)
@@ -252,15 +271,15 @@ private struct RumbleControls: View {
         }
     }
 
-    private func button(_ title: String, motor: RumblePlayer.Motor, isSupported: Bool) -> some View {
+    private func button(_ title: String, motor: RumbleMotor) -> some View {
         Button {
-            rumble.pulse(motor)
+            onRumble(motor)
         } label: {
             Text(title)
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.bordered)
         .controlSize(.large)
-        .disabled(!isSupported)
+        .disabled(!support.supports(motor))
     }
 }

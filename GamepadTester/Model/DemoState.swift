@@ -1,6 +1,5 @@
 #if DEBUG
 import Foundation
-import GameController
 
 /// Fixed states for checking the layout without hardware. Launch with `-demoState` to see a busy
 /// DualShock 4, `-demoNotDualShock` to see the screen for another kind of controller, or
@@ -24,7 +23,7 @@ enum DemoState {
 extension ControllerSnapshot {
     static let demo = ControllerSnapshot(
         name: "DUALSHOCK 4 Wireless Controller",
-        pressed: [.cross, .triangle, .l1, .r2, .l3, .options, .dpadUp, .dpadLeft, .touchpad],
+        pressed: [.cross, .triangle, .l1, .l3, .options, .dpadUp, .dpadLeft, .touchpad],
         leftStick: StickValue(x: -0.62, y: 0.41),
         rightStick: StickValue(x: 0.03, y: -0.02),
         l2: TriggerValue(value: 0.35, isPressed: false),
@@ -40,7 +39,7 @@ extension ControllerSnapshot {
             userAcceleration: nil
         ),
         battery: BatterySnapshot(level: 0.7, state: .charging),
-        rumble: RumbleSupport(localities: [.default, .handles, .leftHandle, .rightHandle])
+        rumble: RumbleSupport(left: true, right: true, both: true)
     )
 }
 #endif

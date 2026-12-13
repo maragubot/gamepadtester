@@ -21,22 +21,9 @@
 		D54A00000000000000000021 /* GamepadTesterTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GamepadTesterTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
-/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		D54A00000000000000000032 /* Exceptions for "GamepadTester" folder in "GamepadTester" target */ = {
-			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
-			membershipExceptions = (
-				Info.plist,
-			);
-			target = D54A00000000000000000010 /* GamepadTester */;
-		};
-/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
-
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		D54A00000000000000000030 /* GamepadTester */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-				D54A00000000000000000032 /* Exceptions for "GamepadTester" folder in "GamepadTester" target */,
-			);
 			path = GamepadTester;
 			sourceTree = "<group>";
 		};
@@ -342,7 +329,6 @@
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = GamepadTester/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Gamepad Tester";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -378,7 +364,6 @@
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = GamepadTester/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Gamepad Tester";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

@@ -4,13 +4,13 @@ import SwiftUI
 struct ControllerDiagram: View {
     let snapshot: ControllerSnapshot
 
-    nonisolated static let canvas = CGSize(width: 640, height: 440)
+    nonisolated static let size = CGSize(width: 640, height: 440)
 
     var body: some View {
         GeometryReader { proxy in
-            let scale = min(proxy.size.width / Self.canvas.width, proxy.size.height / Self.canvas.height)
-            canvas
-                .frame(width: Self.canvas.width, height: Self.canvas.height)
+            let scale = min(proxy.size.width / Self.size.width, proxy.size.height / Self.size.height)
+            drawing
+                .frame(width: Self.size.width, height: Self.size.height)
                 .scaleEffect(scale)
                 .frame(width: proxy.size.width, height: proxy.size.height)
         }
@@ -18,7 +18,7 @@ struct ControllerDiagram: View {
         .accessibilityLabel("Controller diagram")
     }
 
-    private var canvas: some View {
+    private var drawing: some View {
         ZStack(alignment: .topLeading) {
             TriggerBar(label: "L2", trigger: snapshot.l2)
                 .frame(width: 140, height: 32)
@@ -34,7 +34,7 @@ struct ControllerDiagram: View {
                 .offset(x: 450, y: 44)
 
             ControllerBody()
-                .fill(Palette.body)
+                .fill(Color(.secondarySystemBackground))
                 .overlay(ControllerBody().stroke(Palette.outline, lineWidth: 2))
 
             TouchpadView(
@@ -68,29 +68,22 @@ struct ControllerDiagram: View {
                 .frame(width: 32, height: 32)
                 .offset(x: 320 - 16, y: 262 - 16)
         }
-        .frame(width: Self.canvas.width, height: Self.canvas.height, alignment: .topLeading)
+        .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
     }
 }
 
 enum Palette {
-    static let body = Color(.secondarySystemBackground)
     static let outline = Color(.systemGray3)
     static let idle = Color(.systemGray5)
     static let well = Color(.systemBackground)
     static let lit = Color.accentColor
-    static let fingerOne = Color.orange
-    static let fingerTwo = Color.purple
-    static let cross = Color(red: 0.36, green: 0.56, blue: 0.96)
-    static let circle = Color(red: 0.93, green: 0.33, blue: 0.36)
-    static let square = Color(red: 0.84, green: 0.43, blue: 0.75)
-    static let triangle = Color(red: 0.20, green: 0.74, blue: 0.60)
 }
 
 /// The controller silhouette: a top edge, two grips, and the bridge between them.
 nonisolated struct ControllerBody: Shape {
     func path(in rect: CGRect) -> Path {
-        let sx = rect.width / ControllerDiagram.canvas.width
-        let sy = rect.height / ControllerDiagram.canvas.height
+        let sx = rect.width / ControllerDiagram.size.width
+        let sy = rect.height / ControllerDiagram.size.height
         func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
             CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
         }
@@ -185,11 +178,11 @@ private struct TouchpadView: View {
                 shape.fill(isPressed ? Palette.lit.opacity(0.25) : Palette.well)
                 shape.stroke(isPressed ? Palette.lit : Palette.outline, lineWidth: isPressed ? 3 : 1.5)
                 if let primary {
-                    FingerDot(number: 1, color: Palette.fingerOne)
+                    FingerDot(number: 1, color: .orange)
                         .position(x: proxy.size.width * primary.unitX, y: proxy.size.height * primary.unitY)
                 }
                 if let secondary {
-                    FingerDot(number: 2, color: Palette.fingerTwo)
+                    FingerDot(number: 2, color: .purple)
                         .position(x: proxy.size.width * secondary.unitX, y: proxy.size.height * secondary.unitY)
                 }
             }
@@ -258,13 +251,13 @@ private struct FaceButtonsView: View {
 
     var body: some View {
         ZStack {
-            FaceButton(glyph: .triangle, color: Palette.triangle, isPressed: snapshot.isPressed(.triangle))
+            FaceButton(glyph: .triangle, color: Color(red: 0.20, green: 0.74, blue: 0.60), isPressed: snapshot.isPressed(.triangle))
                 .offset(y: -40)
-            FaceButton(glyph: .circle, color: Palette.circle, isPressed: snapshot.isPressed(.circle))
+            FaceButton(glyph: .circle, color: Color(red: 0.93, green: 0.33, blue: 0.36), isPressed: snapshot.isPressed(.circle))
                 .offset(x: 40)
-            FaceButton(glyph: .cross, color: Palette.cross, isPressed: snapshot.isPressed(.cross))
+            FaceButton(glyph: .cross, color: Color(red: 0.36, green: 0.56, blue: 0.96), isPressed: snapshot.isPressed(.cross))
                 .offset(y: 40)
-            FaceButton(glyph: .square, color: Palette.square, isPressed: snapshot.isPressed(.square))
+            FaceButton(glyph: .square, color: Color(red: 0.84, green: 0.43, blue: 0.75), isPressed: snapshot.isPressed(.square))
                 .offset(x: -40)
         }
     }
@@ -326,9 +319,8 @@ private struct StickView: View {
     let value: StickValue
     let isPressed: Bool
 
-    private let diameter: CGFloat = 88
-
     var body: some View {
+        let diameter: CGFloat = 88
         let radius = diameter / 2
         let offset = value.offset(radius: radius)
         VStack(spacing: 4) {
@@ -346,7 +338,7 @@ private struct StickView: View {
                 .stroke(Palette.outline.opacity(0.6), lineWidth: 0.5)
                 Circle()
                     .stroke(Palette.outline, style: StrokeStyle(lineWidth: 0.75, dash: [2, 2]))
-                    .frame(width: diameter * 0.2, height: diameter * 0.2)
+                    .frame(width: diameter * 0.1, height: diameter * 0.1)
                 Path { path in
                     path.move(to: CGPoint(x: radius, y: radius))
                     path.addLine(to: CGPoint(x: radius + offset.width, y: radius + offset.height))

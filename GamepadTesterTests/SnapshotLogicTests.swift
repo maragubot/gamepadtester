@@ -46,10 +46,6 @@ struct StickValueTests {
         #expect(offset.width == 50)
         #expect(offset.height == -25)
     }
-
-    @Test func magnitudeIsEuclidean() {
-        #expect(StickValue(x: 0.6, y: -0.8).magnitude == 1)
-    }
 }
 
 struct TriggerValueTests {
@@ -118,8 +114,16 @@ struct RumbleSupportTests {
     @Test func noLocalitiesMeansNoRumble() {
         #expect(!RumbleSupport(localities: []).any)
     }
+
+    @Test func supportsMatchesEachMotor() {
+        let support = RumbleSupport(left: true, right: false, both: true)
+        #expect(support.supports(.left))
+        #expect(!support.supports(.right))
+        #expect(support.supports(.both))
+    }
 }
 
+#if DEBUG
 struct DemoStateTests {
     @Test func launchArgumentsSelectDemoState() {
         #expect(DemoState.fromLaunchArguments(["app", "-demoState"]) == .dualShock(.demo))
@@ -131,3 +135,4 @@ struct DemoStateTests {
         #expect(DemoState.fromLaunchArguments(["app"]) == nil)
     }
 }
+#endif
