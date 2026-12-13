@@ -1,9 +1,8 @@
 import GameController
 import Observation
 
-/// Applies adaptive trigger presets to a DualSense and makes sure no effect outlives the app's
-/// attention: both triggers go back to Off when the controller is switched away or disconnects, and
-/// when the app leaves the foreground.
+/// Applies adaptive trigger presets to the attached DualSense. Attaching a controller, or calling
+/// `reset()`, turns the triggers off, so the chosen presets always match what was last sent.
 @Observable
 final class AdaptiveTriggers {
     /// The preset chosen for each trigger.
@@ -11,11 +10,13 @@ final class AdaptiveTriggers {
 
     @ObservationIgnored private weak var controller: GCController?
 
-    /// Switches to a new controller, turning off any effect on the previous one.
+    /// Switches to a new controller. Both controllers' triggers are turned off: the outgoing one so it
+    /// isn't left with an effect, the incoming one because it may arrive with an effect already set.
     func attach(_ controller: GCController?) {
         guard controller !== self.controller else { return }
         reset()
         self.controller = controller
+        reset()
     }
 
     func set(_ effect: TriggerEffect, for side: TriggerSide) {
@@ -34,7 +35,7 @@ final class AdaptiveTriggers {
     }
 
     #if DEBUG
-    /// Shows presets in the UI without a controller, for the demo states.
+    /// Sets the chosen presets without sending anything to a controller.
     func showDemo(_ selection: TriggerSelection) {
         self.selection = selection
     }

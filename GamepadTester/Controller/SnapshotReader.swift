@@ -4,9 +4,11 @@ import GameController
 ///
 /// GameController's DualShock 4 mapping (WWDC19 session 616, "Supporting New Game Controllers"):
 /// Options is `buttonMenu`, Share is `buttonOptions`. The PS button is `buttonHome` (added in iOS 14).
-/// Apple documents no DualSense mapping; SDL's GameController backend (`SDL_mfijoystick.m`) treats it
-/// like the DualShock 4, with Create as `buttonOptions`. GameController exposes no DualSense mute
-/// button.
+/// Apple documents no DualSense mapping. It matches the DualShock 4's, with Create as `buttonOptions`,
+/// which is also what SDL assumes. GameController exposes no DualSense mute button.
+///
+/// Both profiles report touchpad fingers as direction pads with no touch state, and a lifted finger
+/// reads as (0, 0), which SDL relies on too.
 enum SnapshotReader {
     static func read(_ controller: GCController) -> ControllerSnapshot? {
         guard let pad = controller.extendedGamepad else {
@@ -141,7 +143,7 @@ extension AdaptiveTriggerReport.Mode {
         case .weapon: self = .weapon
         case .vibration: self = .vibration
         case .slopeFeedback: self = .slopeFeedback
-        @unknown default: self = .off
+        @unknown default: self = .unknown
         }
     }
 }

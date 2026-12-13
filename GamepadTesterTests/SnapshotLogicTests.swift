@@ -134,9 +134,7 @@ struct ControllerKindTests {
         #expect(ControllerKind.dualSense.fallbackName == "DualSense")
     }
 
-    @Test func onlyTheDualSenseHasAdaptiveTriggersAndMute() {
-        #expect(!ControllerKind.dualShock4.hasAdaptiveTriggers)
-        #expect(ControllerKind.dualSense.hasAdaptiveTriggers)
+    @Test func onlyTheDualSenseHasAMuteButton() {
         #expect(!ControllerKind.dualShock4.hasMuteButton)
         #expect(ControllerKind.dualSense.hasMuteButton)
     }
@@ -186,9 +184,15 @@ struct TriggerEffectTests {
 
     @Test func eachPresetUsesItsMode() {
         #expect(TriggerEffect.off.parameters == .off)
-        #expect(TriggerEffect.resistance.parameters.mode == .feedback)
-        #expect(TriggerEffect.weapon.parameters.mode == .weapon)
-        #expect(TriggerEffect.vibration.parameters.mode == .vibration)
+        if case .feedback = TriggerEffect.resistance.parameters {} else {
+            Issue.record("Resistance is \(TriggerEffect.resistance.parameters)")
+        }
+        if case .weapon = TriggerEffect.weapon.parameters {} else {
+            Issue.record("Weapon is \(TriggerEffect.weapon.parameters)")
+        }
+        if case .vibration = TriggerEffect.vibration.parameters {} else {
+            Issue.record("Vibration is \(TriggerEffect.vibration.parameters)")
+        }
     }
 
     /// Every value is normalized, the weapon's end is past its start, and each effect starts early in
@@ -233,6 +237,12 @@ struct AdaptiveTriggerReportTests {
         #expect(AdaptiveTriggerReport.Mode(GCDualSenseAdaptiveTrigger.Mode.slopeFeedback) == .slopeFeedback)
     }
 
+    @Test func unrecognizedModeIsUnknownRatherThanOff() throws {
+        let future = try #require(GCDualSenseAdaptiveTrigger.Mode(rawValue: 99))
+        #expect(AdaptiveTriggerReport.Mode(future) == .unknown)
+        #expect(AdaptiveTriggerReport(mode: .unknown, status: .unknown).text == "Unknown mode")
+    }
+
     @Test func mapsReportedStatuses() {
         typealias GCStatus = GCDualSenseAdaptiveTrigger.Status
         #expect(AdaptiveTriggerReport.Status(GCStatus.unknown) == .unknown)
@@ -259,6 +269,41 @@ struct AdaptiveTriggerReportTests {
         #expect(AdaptiveTriggerReport(mode: .vibration, status: .vibrationIsVibrating).text == "Vibration, vibrating")
         #expect(AdaptiveTriggerReport(mode: .slopeFeedback, status: .slopeFeedbackApplyingLoad).text == "Slope feedback, applying load")
         #expect(AdaptiveTriggerReport(mode: .weapon, status: .unknown).text == "Weapon")
+    }
+}
+
+/// The selection bookkeeping in `AdaptiveTriggers`. The controllers here are generic gamepads, which
+/// have no adaptive triggers, so nothing reaches hardware.
+struct AdaptiveTriggersTests {
+    @Test func setChoosesAPresetAndResetTurnsEverythingOff() {
+        let triggers = AdaptiveTriggers()
+        triggers.set(.weapon, for: .r2)
+        #expect(triggers.selection == TriggerSelection(l2: .off, r2: .weapon))
+        triggers.reset()
+        #expect(triggers.selection == TriggerSelection())
+    }
+
+    @Test func switchingControllersTurnsEverythingOff() {
+        let first = GCController.withExtendedGamepad()
+        let second = GCController.withExtendedGamepad()
+        let triggers = AdaptiveTriggers()
+        triggers.attach(first)
+        triggers.set(.resistance, for: .l2)
+        triggers.attach(second)
+        #expect(triggers.selection == TriggerSelection())
+
+        triggers.set(.vibration, for: .r2)
+        triggers.attach(nil)
+        #expect(triggers.selection == TriggerSelection())
+    }
+
+    @Test func reattachingTheSameControllerKeepsThePresets() {
+        let controller = GCController.withExtendedGamepad()
+        let triggers = AdaptiveTriggers()
+        triggers.attach(controller)
+        triggers.set(.weapon, for: .l2)
+        triggers.attach(controller)
+        #expect(triggers.selection == TriggerSelection(l2: .weapon, r2: .off))
     }
 }
 

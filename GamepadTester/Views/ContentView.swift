@@ -17,7 +17,7 @@ struct ContentView: View {
         case .unsupported(let name):
             MessageView(
                 title: name,
-                message: "Not a PlayStation controller. This app tests DualShock 4 and DualSense controllers."
+                message: "Not a supported controller. This app tests DualShock 4 and DualSense controllers."
             )
         case .connected(let snapshot):
             TesterView(

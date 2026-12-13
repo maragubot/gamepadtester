@@ -21,7 +21,7 @@ final class ControllerMonitor {
         #if DEBUG
         if let demo = DemoState.fromLaunchArguments() {
             state = demo
-            if case .connected(let snapshot) = demo, snapshot.kind.hasAdaptiveTriggers {
+            if case .connected(let snapshot) = demo, snapshot.adaptiveTriggers != nil {
                 triggers.showDemo(DemoState.triggerSelection)
             }
             return
@@ -58,10 +58,8 @@ final class ControllerMonitor {
                 Self.activateSensors(controller)
             } else {
                 Self.deactivateSensors(controller)
+                triggers.reset()
             }
-        }
-        if !active {
-            triggers.reset()
         }
         updateDisplayLink()
     }

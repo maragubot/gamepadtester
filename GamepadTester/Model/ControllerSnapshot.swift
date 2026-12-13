@@ -9,8 +9,8 @@ nonisolated enum ConnectionState: Equatable {
     case connected(ControllerSnapshot)
 }
 
-/// The PlayStation controllers the app can test. Their layouts match closely, so they share one
-/// diagram and differ in labels and a few extras.
+/// The PlayStation controllers the app can test. Their layouts match closely; they differ in labels
+/// and a few extras.
 nonisolated enum ControllerKind: Equatable {
     case dualShock4
     case dualSense
@@ -31,10 +31,7 @@ nonisolated enum ControllerKind: Equatable {
         }
     }
 
-    var hasAdaptiveTriggers: Bool { self == .dualSense }
-
-    /// Whether the controller physically has a microphone mute button. GameController doesn't expose
-    /// it, so it can be drawn but not tested.
+    /// Whether the controller physically has a microphone mute button. Its state is never reported.
     var hasMuteButton: Bool { self == .dualSense }
 }
 
@@ -122,15 +119,6 @@ nonisolated enum TriggerEffect: Hashable, CaseIterable {
         case feedback(start: Float, strength: Float)
         case weapon(start: Float, end: Float, strength: Float)
         case vibration(start: Float, amplitude: Float, frequency: Float)
-
-        var mode: AdaptiveTriggerReport.Mode {
-            switch self {
-            case .off: .off
-            case .feedback: .feedback
-            case .weapon: .weapon
-            case .vibration: .vibration
-            }
-        }
     }
 
     var label: String {
@@ -191,6 +179,8 @@ nonisolated struct AdaptiveTriggerReports: Equatable {
 nonisolated struct AdaptiveTriggerReport: Equatable {
     nonisolated enum Mode: Equatable {
         case off, feedback, weapon, vibration, slopeFeedback
+        /// A mode this app doesn't know about.
+        case unknown
     }
 
     nonisolated enum Status: Equatable {
@@ -212,6 +202,7 @@ nonisolated struct AdaptiveTriggerReport: Equatable {
         case .weapon: "Weapon"
         case .vibration: "Vibration"
         case .slopeFeedback: "Slope feedback"
+        case .unknown: "Unknown mode"
         }
         let statusText: String? = switch status {
         case .unknown: nil
@@ -260,8 +251,8 @@ nonisolated struct TriggerValue: Equatable {
 
 /// A finger on the touchpad.
 ///
-/// GameController reports DualShock 4 and DualSense touchpad fingers as direction pads with no touch
-/// state. A lifted finger reads as exactly (0, 0), so that value means "no finger".
+/// Touchpad positions carry no touch state. A lifted finger reads as exactly (0, 0), so that value
+/// means "no finger".
 nonisolated struct TouchpadFinger: Equatable {
     /// Raw position, -1...1 on each axis, +y up.
     let rawX: Double

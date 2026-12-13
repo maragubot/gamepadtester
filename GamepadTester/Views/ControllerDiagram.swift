@@ -81,7 +81,7 @@ struct ControllerDiagram: View {
     private var layout: Layout {
         switch snapshot.kind {
         case .dualShock4: Layout(touchpadWidth: 200, smallButtonSpread: 124)
-        case .dualSense: Layout(touchpadWidth: 216, smallButtonSpread: 130)
+        case .dualSense: Layout(touchpadWidth: 212, smallButtonSpread: 134)
         }
     }
 
@@ -187,7 +187,7 @@ private struct SmallButton: View {
     }
 }
 
-/// The DualSense microphone mute button. GameController doesn't expose it, so it is drawn dimmed and
+/// The DualSense microphone mute button. Its state is never reported, so it is drawn dimmed and
 /// dashed, like a missing PS button, and never lights up.
 private struct MuteButton: View {
     static let width: CGFloat = 40
